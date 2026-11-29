@@ -1,0 +1,49 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 3s --health-timeout 3s --health-retries 20
+    env:
+      REDIS_URL: redis://localhost:6379/0
+      KAFKA_BROKERS: localhost:19092
+    steps:
+      - uses: actions/checkout@v4
+      # Redpanda needs its advertised address on the command line, which a service
+      # container cannot take, so it is started here with the flags docker-compose.yml uses.
+      - name: Start Redpanda
+        run: |
+          docker run -d --name redpanda -p 19092:19092 docker.redpanda.com/redpandadata/redpanda:v24.3.7 \
+            redpanda start --overprovisioned --smp 1 --memory 1G --reserve-memory 0M --node-id 0 --check=false \
+            --kafka-addr internal://0.0.0.0:9092,external://0.0.0.0:19092 \
+            --advertise-kafka-addr internal://127.0.0.1:9092,external://localhost:19092
+          for i in $(seq 1 30); do
+            docker exec redpanda rpk cluster health --exit-when-healthy && exit 0
+            sleep 2
+          done
+          docker logs redpanda
+          exit 1
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv sync --frozen
+      - run: uv run ruff check .
+      - run: uv run ruff format --check .
+      - run: uv run mypy stream_dedup
+      - name: Unit and integration tests
+        run: uv run pytest -q -m "not chaos"
+      - name: Chaos tests
+        run: uv run pytest -q -m chaos
+      - name: Redpanda log on failure
+        if: failure()
+        run: docker logs redpanda 2>&1 | tail -50
