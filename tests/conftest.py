@@ -23,3 +23,26 @@ async def redis(prefix: str):
     async for k in r.scan_iter(match=f"{prefix}*", count=1000):
         await r.delete(k)
     await r.aclose()
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def drop_topics(prefix: str):
+    """Redpanda at 512M refuses new partitions once enough topics exist, so clean up."""
+    yield
+    from aiokafka import AIOKafkaConsumer
+    from aiokafka.admin import AIOKafkaAdminClient
+
+    admin = AIOKafkaAdminClient(bootstrap_servers=KAFKA_BROKERS)
+    await admin.start()
+    c = AIOKafkaConsumer(bootstrap_servers=KAFKA_BROKERS)
+    await c.start()
+    try:
+        mine = [t for t in await c.topics() if t.startswith(prefix.rstrip(":") + ".")]
+        if mine:
+            await admin.delete_topics(mine)
+    finally:
+        try:
+            await c.stop()
+        except BaseException:
+            pass
+        await admin.close()
