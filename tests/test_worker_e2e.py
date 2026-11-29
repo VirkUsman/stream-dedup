@@ -59,3 +59,18 @@ async def test_offsets_are_committed_with_the_output(prefix):
                 break
             await asyncio.sleep(0.2)
     assert await group_lag(s) == 0
+
+
+async def test_worker_metrics_count_outcomes(prefix):
+    from prometheus_client import generate_latest
+
+    s = settings_for(prefix)
+    async with running(s) as w:
+        await produce(s, [e("m1", "mk", 0), e("m1", "mk", 0), b"junk"])
+        await read_all(s, s.output_topic, expect=1)
+        await asyncio.sleep(1)
+        text = generate_latest(w.metrics.registry).decode()
+    assert 'dedup_events_total{outcome="new"} 1.0' in text
+    assert 'dedup_events_total{outcome="dup"} 1.0' in text
+    assert 'dedup_dlq_total{reason="poison"} 1.0' in text
+    assert "dedup_batches_total" in text and "dedup_consumer_lag" in text
