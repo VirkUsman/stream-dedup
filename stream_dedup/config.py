@@ -27,6 +27,7 @@ class Settings:
     # How long per-key sequence state and gap records are kept.
     seq_ttl_ms: int = 86_400_000
     max_gap_track: int = 1000
+    partitions: int = 3
     batch_size: int = 200
     batch_wait_ms: int = 100
     # Test hooks. Zero means off.
@@ -50,6 +51,7 @@ class Settings:
             window_ms=_int("WINDOW_MS", d.window_ms),
             seq_ttl_ms=_int("SEQ_TTL_MS", d.seq_ttl_ms),
             max_gap_track=_int("MAX_GAP_TRACK", d.max_gap_track),
+            partitions=_int("PARTITIONS", d.partitions),
             batch_size=_int("BATCH_SIZE", d.batch_size),
             batch_wait_ms=_int("BATCH_WAIT_MS", d.batch_wait_ms),
             process_delay_ms=_int("PROCESS_DELAY_MS", d.process_delay_ms),
