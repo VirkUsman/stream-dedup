@@ -1,6 +1,6 @@
 """Events per second through the Redis dedup path (pipelined Lua), without Kafka.
 
-    uv run python -m bench.dedup_throughput --events 200000 --dup-ratio 0.3 --batch 500
+uv run python -m bench.dedup_throughput --events 200000 --dup-ratio 0.3 --batch 500
 """
 
 from __future__ import annotations
@@ -51,7 +51,9 @@ async def main() -> None:
         print(f"run {run + 1}: {rate:,.0f} events/s ({total} events, {dups} duplicates dropped)")
         async for k in redis.scan_iter(match=f"{prefix}*", count=5000):
             await redis.delete(k)
-    print(f"median {statistics.median(rates):,.0f} events/s, batch={a.batch}, dup_ratio={a.dup_ratio}")
+    print(
+        f"median {statistics.median(rates):,.0f} events/s, batch={a.batch}, dup_ratio={a.dup_ratio}"
+    )
     await redis.aclose()
 
 
