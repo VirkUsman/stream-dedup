@@ -27,7 +27,7 @@ class Settings:
     # How long per-key sequence state and gap records are kept.
     seq_ttl_ms: int = 86_400_000
     max_gap_track: int = 1000
-    partitions: int = 3
+    partitions: int = 2
     batch_size: int = 200
     batch_wait_ms: int = 100
     # Test hooks. Zero means off.
