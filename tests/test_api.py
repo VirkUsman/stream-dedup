@@ -111,3 +111,21 @@ async def test_gap_report_and_stats(prefix):
         await asyncio.sleep(0.5)
         st = (await c.get("/stats")).json()
         assert st.get("dup") == 1 and st.get("gap") == 1
+
+
+async def test_replaying_a_failed_event_closes_its_gap(prefix):
+    s = settings_for(prefix)
+    async with stack(s) as c:
+        await produce(s, [e("a", "rk", 0), e("b", "rk", 1, fail=True, reason="x"), e("c", "rk", 2)])
+        await read_all(s, s.output_topic, expect=2)
+        assert (await c.get("/gaps/rk")).json()["missing"] == [1]
+        (item,) = (await c.get("/dlq")).json()
+        r = await c.post(
+            f"/dlq/{item['partition']}/{item['offset']}/replay", json={"value": e("b", "rk", 1)}
+        )
+        assert r.status_code == 200
+        out = await read_all(s, s.output_topic, expect=3)
+        by_id = {json.loads(v)["id"]: h["x-dedup-status"] for v, h, *_ in out}
+        assert by_id == {"a": "new", "b": "ooo", "c": "gap"}
+        assert (await c.get("/gaps/rk")).json()["missing"] == []
+        assert (await c.get("/gaps")).json()["keys_with_gaps"] == 0
