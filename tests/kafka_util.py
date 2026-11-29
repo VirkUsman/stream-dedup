@@ -77,7 +77,8 @@ async def read_all(settings: Settings, topic: str, *, expect: int | None = None,
                     out.append((r.value, {k: v.decode() for k, v in r.headers}, r.partition, r.offset))
             if expect is None:
                 ends = await c.end_offsets(tps)
-                if all(await c.position(tp) >= ends[tp] for tp in tps):
+                positions = [await c.position(tp) for tp in tps]
+                if all(pos >= ends[tp] for pos, tp in zip(positions, tps, strict=True)):
                     return out
             elif len(out) >= expect:
                 # keep draining briefly to catch surplus records
@@ -165,3 +166,25 @@ class WorkerProc:
 
 async def ensure(settings: Settings) -> None:
     await ensure_topics(settings)
+
+
+async def await_count(settings: Settings, topic: str, n: int, timeout: float = 60) -> list:
+    """Poll until the committed record count reaches n, then read again after a pause so
+    that surplus records (the double-emit this suite exists to catch) would show up."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        got = await read_all(settings, topic, expect=None)
+        if len(got) >= n:
+            break
+        await asyncio.sleep(0.5)
+    await asyncio.sleep(1.5)
+    return await read_all(settings, topic, expect=None)
+
+
+async def wait_until(predicate, timeout: float = 60, every: float = 0.3) -> bool:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if await predicate():
+            return True
+        await asyncio.sleep(every)
+    return False
