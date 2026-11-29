@@ -16,6 +16,7 @@ import logging
 import os
 import signal
 from dataclasses import dataclass
+from typing import Any
 
 from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, ConsumerRecord, TopicPartition
 from prometheus_client import start_http_server
@@ -25,7 +26,7 @@ from .config import Settings
 from .dedup import DUP, Dedup
 from .handler import HandlerError, handle
 from .metrics import WorkerMetrics
-from .models import PoisonError, decode
+from .models import Event, PoisonError, decode
 from .topics import ensure_topics
 
 log = logging.getLogger("stream_dedup.worker")
@@ -34,8 +35,8 @@ log = logging.getLogger("stream_dedup.worker")
 @dataclass
 class Item:
     record: ConsumerRecord
-    event: object | None = None
-    out: dict | None = None
+    event: Event | None = None
+    out: dict[str, Any] | None = None
     dlq_reason: str | None = None
     dlq_error: str | None = None
 
@@ -182,7 +183,7 @@ class Worker:
         item = Item(record=r)
         try:
             item.event = decode(r.value)
-            item.out = handle(item.event)  # type: ignore[arg-type]
+            item.out = handle(item.event)
         except PoisonError as exc:
             item.dlq_reason, item.dlq_error = "poison", str(exc)
         except HandlerError as exc:
@@ -207,7 +208,7 @@ class Worker:
             log.warning("could not update stats counters", exc_info=True)
 
 
-def _dumps(doc: dict | None) -> bytes:
+def _dumps(doc: dict[str, Any] | None) -> bytes:
     return json.dumps(doc, separators=(",", ":")).encode()
 
 

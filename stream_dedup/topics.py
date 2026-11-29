@@ -32,8 +32,10 @@ async def ensure_topics(settings: Settings, timeout: float = 30) -> None:
         deadline = loop.time() + timeout
         while True:
             described = await admin.describe_topics(list(names))
-            if all(t.get("error_code") == 0 and len(t["partitions"]) == settings.partitions
-                   for t in described):
+            if all(
+                t.get("error_code") == 0 and len(t["partitions"]) == settings.partitions
+                for t in described
+            ):
                 return
             if loop.time() > deadline:
                 raise TimeoutError(f"topics not ready: {names}")

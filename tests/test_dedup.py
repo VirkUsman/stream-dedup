@@ -94,7 +94,5 @@ async def test_script_reloads_after_flush(dd, redis):
 
 
 async def test_concurrent_same_id_exactly_one_wins(dd):
-    results = await asyncio.gather(
-        *(dd.check_one(ev("same", "k", 0), 0, i) for i in range(50))
-    )
+    results = await asyncio.gather(*(dd.check_one(ev("same", "k", 0), 0, i) for i in range(50)))
     assert sum(1 for v in results if not v.is_duplicate) == 1

@@ -11,6 +11,7 @@ from pydantic import BaseModel
 from redis.asyncio import Redis
 
 from .config import Settings
+from .dedup import text
 from .kafka_util import stop_consumer
 
 
@@ -45,7 +46,9 @@ class DlqStore:
         self.producer = producer
         self._ledger = f"{settings.key_prefix}dlq:replayed"
 
-    async def _consumer(self, partitions: list[int] | None) -> tuple[AIOKafkaConsumer, list[TopicPartition]]:
+    async def _consumer(
+        self, partitions: list[int] | None
+    ) -> tuple[AIOKafkaConsumer, list[TopicPartition]]:
         c = AIOKafkaConsumer(
             bootstrap_servers=self.s.kafka_brokers,
             enable_auto_commit=False,
@@ -64,7 +67,7 @@ class DlqStore:
 
     async def _replayed(self) -> dict[str, int]:
         raw = await self.redis.hgetall(self._ledger)
-        return {k.decode(): int(v) for k, v in raw.items()}
+        return {text(k): int(v) for k, v in raw.items()}
 
     def _item(self, r: Any, replayed: dict[str, int]) -> DlqItem:
         h = {k: v.decode(errors="replace") for k, v in r.headers}
@@ -131,13 +134,20 @@ class DlqStore:
             await stop_consumer(c)
 
     async def replay(
-        self, partition: int, offset: int, *, force: bool = False, value: dict[str, Any] | None = None
+        self,
+        partition: int,
+        offset: int,
+        *,
+        force: bool = False,
+        value: dict[str, Any] | None = None,
     ) -> DlqItem:
         item = await self.get(partition, offset)
         if item.replayed and not force:
             raise AlreadyReplayed(f"{partition}:{offset} was replayed at {item.replayed_at_ms}")
-        body = json.dumps(value, separators=(",", ":")).encode() if value is not None else (
-            item.value_text.encode()
+        body = (
+            json.dumps(value, separators=(",", ":")).encode()
+            if value is not None
+            else (item.value_text.encode())
         )
         await self.producer.send_and_wait(
             self.s.input_topic,

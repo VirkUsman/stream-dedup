@@ -2,8 +2,6 @@ import asyncio
 import json
 from contextlib import asynccontextmanager
 
-import pytest
-
 from stream_dedup.worker import Worker
 
 from .kafka_util import produce, read_all, settings_for

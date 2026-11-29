@@ -1,16 +1,23 @@
 """HTTP surface: DLQ list, inspect and replay, gap reports, health and Prometheus metrics."""
 
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Annotated, Any
 
 from aiokafka import AIOKafkaProducer
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
-from prometheus_client import CONTENT_TYPE_LATEST, CollectorRegistry, Counter, Gauge, generate_latest
+from prometheus_client import (
+    CONTENT_TYPE_LATEST,
+    CollectorRegistry,
+    Counter,
+    Gauge,
+    generate_latest,
+)
 from pydantic import BaseModel, Field
 from redis.asyncio import Redis
 
 from .config import Settings
-from .dedup import Dedup
+from .dedup import Dedup, text
 from .dlq import AlreadyReplayed, DlqItem, DlqStore, NotFound
 
 
@@ -52,16 +59,23 @@ class GapReport(BaseModel):
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
     registry = CollectorRegistry()
-    replays = Counter("dlq_replays_total", "Replay requests by result", ["result"], registry=registry)
+    replays = Counter(
+        "dlq_replays_total", "Replay requests by result", ["result"], registry=registry
+    )
     stats_gauge = Gauge(
-        "dedup_stats_events", "Events by outcome as counted by workers", ["outcome"], registry=registry
+        "dedup_stats_events",
+        "Events by outcome as counted by workers",
+        ["outcome"],
+        registry=registry,
     )
     gap_gauge = Gauge("dedup_keys_with_gaps", "Keys with at least one open gap", registry=registry)
 
     @asynccontextmanager
-    async def lifespan(app: FastAPI):
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         redis = Redis.from_url(settings.redis_url)
-        producer = AIOKafkaProducer(bootstrap_servers=settings.kafka_brokers, enable_idempotence=True)
+        producer = AIOKafkaProducer(
+            bootstrap_servers=settings.kafka_brokers, enable_idempotence=True
+        )
         await producer.start()
         app.state.redis = redis
         app.state.producer = producer
@@ -107,8 +121,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redis: Redis = request.app.state.redis
         out: dict[int, list[str]] = {}
         async for k in redis.scan_iter(match=f"{settings.key_prefix}gi:*", count=500):
-            part = int(k.decode().rsplit(":", 1)[1])
-            members = sorted(m.decode() for m in await redis.smembers(k))
+            part = int(text(k).rsplit(":", 1)[1])
+            members = sorted(text(m) for m in await redis.smembers(k))
             if members:
                 out[part] = members
         return dict(sorted(out.items()))
@@ -141,7 +155,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         partition: int, offset: int, s: Store, body: ReplayBody | None = None, force: bool = False
     ) -> DlqItem:
         try:
-            item = await s.replay(partition, offset, force=force, value=body.value if body else None)
+            item = await s.replay(
+                partition, offset, force=force, value=body.value if body else None
+            )
         except NotFound as exc:
             replays.labels("not_found").inc()
             raise HTTPException(404, str(exc)) from exc
@@ -173,13 +189,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return GapReport(partitions=idx, keys_with_gaps=sum(len(v) for v in idx.values()))
 
     @app.get("/gaps/{key}", response_model=GapKey)
-    async def gaps_for_key(key: str, request: Request, limit: int = Query(default=200, ge=1, le=5000)) -> GapKey:
+    async def gaps_for_key(
+        key: str, request: Request, limit: int = Query(default=200, ge=1, le=5000)
+    ) -> GapKey:
         redis: Redis = request.app.state.redis
         missing = await request.app.state.dedup.gaps(key)
         state = await redis.hgetall(f"{settings.key_prefix}s:{key}")
         if not state:
             raise HTTPException(404, f"no sequence state for key {key!r}")
-        st = {k.decode(): int(v) for k, v in state.items()}
+        st = {text(k): int(v) for k, v in state.items()}
         return GapKey(
             key=key,
             missing=missing[:limit],

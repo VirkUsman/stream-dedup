@@ -72,6 +72,7 @@ class Dedup:
             return []
         if self._sha is None:
             await self.load()
+        assert self._sha is not None
         now_ms = int(time.time() * 1000)
         for attempt in range(2):
             pipe = self.redis.pipeline(transaction=False)
@@ -84,7 +85,7 @@ class Dedup:
                     raise
                 await self.load()
                 continue
-            return [Verdict(_s(r[0]), bool(r[1])) for r in raw]
+            return [Verdict(text(r[0]), bool(r[1])) for r in raw]
         raise AssertionError("unreachable")
 
     async def check_one(self, e: Event, partition: int = 0, offset: int = 0) -> Verdict:
@@ -92,8 +93,8 @@ class Dedup:
 
     async def gaps(self, key: str) -> list[int]:
         raw = await self.redis.hkeys(f"{self.prefix}g:{key}")
-        return sorted(int(_s(k)) for k in raw)
+        return sorted(int(text(k)) for k in raw)
 
 
-def _s(v: bytes | str) -> str:
+def text(v: bytes | str) -> str:
     return v.decode() if isinstance(v, bytes) else v

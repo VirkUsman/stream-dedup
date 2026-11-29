@@ -15,16 +15,8 @@ from aiokafka import AIOKafkaConsumer, AIOKafkaProducer, TopicPartition
 from aiokafka.admin import AIOKafkaAdminClient
 
 from stream_dedup.config import Settings
+from stream_dedup.kafka_util import stop_consumer
 from stream_dedup.topics import ensure_topics
-
-
-async def _stop(c: AIOKafkaConsumer) -> None:
-    # An assign()-only consumer re-raises the cancellation of its own background task
-    # from stop() on this aiokafka version, which would fail the test for no reason.
-    try:
-        await c.stop()
-    except asyncio.CancelledError:
-        pass
 
 
 async def _partitions(settings: Settings, topic: str) -> list[int]:
@@ -37,13 +29,17 @@ async def _partitions(settings: Settings, topic: str) -> list[int]:
         await admin.close()
 
 
-async def produce(settings: Settings, docs: list[dict | bytes], *, topic: str | None = None) -> None:
+async def produce(
+    settings: Settings, docs: list[dict | bytes], *, topic: str | None = None
+) -> None:
     p = AIOKafkaProducer(bootstrap_servers=settings.kafka_brokers, linger_ms=5)
     await p.start()
     try:
         for d in docs:
             if isinstance(d, dict):
-                await p.send(topic or settings.input_topic, json.dumps(d).encode(), key=d["key"].encode())
+                await p.send(
+                    topic or settings.input_topic, json.dumps(d).encode(), key=d["key"].encode()
+                )
             else:
                 await p.send(topic or settings.input_topic, d, key=b"raw")
         await p.flush()
@@ -51,7 +47,9 @@ async def produce(settings: Settings, docs: list[dict | bytes], *, topic: str | 
         await p.stop()
 
 
-async def read_all(settings: Settings, topic: str, *, expect: int | None = None, timeout: float = 30):
+async def read_all(
+    settings: Settings, topic: str, *, expect: int | None = None, timeout: float = 30
+):
     """Read a whole topic with read_committed, returning (value, headers) pairs.
 
     With `expect`, wait until at least that many records are visible.
@@ -74,7 +72,9 @@ async def read_all(settings: Settings, topic: str, *, expect: int | None = None,
             got = await c.getmany(timeout_ms=500)
             for rs in got.values():
                 for r in rs:
-                    out.append((r.value, {k: v.decode() for k, v in r.headers}, r.partition, r.offset))
+                    out.append(
+                        (r.value, {k: v.decode() for k, v in r.headers}, r.partition, r.offset)
+                    )
             if expect is None:
                 ends = await c.end_offsets(tps)
                 positions = [await c.position(tp) for tp in tps]
@@ -86,12 +86,14 @@ async def read_all(settings: Settings, topic: str, *, expect: int | None = None,
                 got = await c.getmany(timeout_ms=500)
                 for rs in got.values():
                     for r in rs:
-                        out.append((r.value, {k: v.decode() for k, v in r.headers}, r.partition, r.offset))
+                        out.append(
+                            (r.value, {k: v.decode() for k, v in r.headers}, r.partition, r.offset)
+                        )
                 return out
             if time.monotonic() > deadline:
                 return out
     finally:
-        await _stop(c)
+        await stop_consumer(c)
 
 
 async def group_lag(settings: Settings) -> int:
@@ -110,7 +112,7 @@ async def group_lag(settings: Settings) -> int:
             lag += ends[tp] - (meta.offset if meta else 0)
         return lag
     finally:
-        await _stop(c)
+        await stop_consumer(c)
         await admin.close()
 
 
@@ -137,7 +139,9 @@ class WorkerProc:
         e = {**os.environ}
         for k, v in self.settings.__dict__.items():
             e[k.upper()] = str(v)
-        e.update({"KAFKA_BROKERS": self.settings.kafka_brokers, "REDIS_URL": self.settings.redis_url})
+        e.update(
+            {"KAFKA_BROKERS": self.settings.kafka_brokers, "REDIS_URL": self.settings.redis_url}
+        )
         e.update(env)
         self.proc = subprocess.Popen(
             [sys.executable, "-m", "stream_dedup.worker"],

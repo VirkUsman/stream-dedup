@@ -13,7 +13,9 @@ class WorkerMetrics:
             registry=self.registry,
         )
         self.dlq = Counter(
-            "dedup_dlq_total", "Events sent to the dead-letter topic", ["reason"],
+            "dedup_dlq_total",
+            "Events sent to the dead-letter topic",
+            ["reason"],
             registry=self.registry,
         )
         self.batches = Counter(
@@ -26,6 +28,8 @@ class WorkerMetrics:
             registry=self.registry,
         )
         self.lag = Gauge(
-            "dedup_consumer_lag", "Records behind the log end", ["partition"],
+            "dedup_consumer_lag",
+            "Records behind the log end",
+            ["partition"],
             registry=self.registry,
         )
