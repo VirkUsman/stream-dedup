@@ -70,7 +70,7 @@ async def main() -> None:
 
     task = asyncio.create_task(w.run())
     t0 = time.perf_counter()
-    while seen() < total:
+    while seen() < total:  # noqa: ASYNC110
         await asyncio.sleep(0.05)
     dt = time.perf_counter() - t0
     w.stopping.set()
